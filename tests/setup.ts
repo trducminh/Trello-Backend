@@ -1,0 +1,9 @@
+process.env.APP_ENV = 'test';
+process.env.LOG_LEVEL = 'silent';
+process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/test';
+process.env.MINIO_ACCESS_KEY ??= 'test';
+process.env.MINIO_SECRET_KEY ??= 'test-secret';
+process.env.JWT_SECRET = 'test-secret-that-is-definitely-long-enough-123456';
+process.env.JWT_ISSUER = 'taskboard-api';
+process.env.JWT_AUDIENCE = 'taskboard-web';
+process.env.COOKIE_SECURE = 'false';
