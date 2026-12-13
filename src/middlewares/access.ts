@@ -23,32 +23,32 @@ export type BoardSource = 'board' | 'list' | 'card' | 'label' | 'comment' | 'che
 
 const cardBoard = { list: { select: { boardId: true } } } as const;
 
-export async function resolveBoardId(source: BoardSource, id: string): Promise<string | null> {
+/** Resolves the board (and card, for card-level sources) that an entity belongs to. */
+export async function resolveBoardRef(source: BoardSource, id: string): Promise<{ boardId: string; cardId?: string } | null> {
+  const select = { card: { select: { id: true, ...cardBoard } } } as const;
+  const ofCard = (card: { id: string; list: { boardId: string } } | undefined | null) =>
+    card ? { boardId: card.list.boardId, cardId: card.id } : null;
   switch (source) {
-    case 'board':
-      return (await prisma.board.findUnique({ where: { id }, select: { id: true } }))?.id ?? null;
+    case 'board': {
+      const board = await prisma.board.findUnique({ where: { id }, select: { id: true } });
+      return board && { boardId: board.id };
+    }
     case 'list':
-      return (await prisma.list.findUnique({ where: { id }, select: { boardId: true } }))?.boardId ?? null;
+      return prisma.list.findUnique({ where: { id }, select: { boardId: true } });
     case 'label':
-      return (await prisma.label.findUnique({ where: { id }, select: { boardId: true } }))?.boardId ?? null;
+      return prisma.label.findUnique({ where: { id }, select: { boardId: true } });
     case 'card':
-      return (await prisma.card.findUnique({ where: { id }, select: cardBoard }))?.list.boardId ?? null;
+      return ofCard(await prisma.card.findUnique({ where: { id }, ...select.card }));
     case 'comment':
-      return (await prisma.comment.findUnique({ where: { id }, select: { card: { select: cardBoard } } }))?.card.list
-        .boardId ?? null;
+      return ofCard((await prisma.comment.findUnique({ where: { id }, select }))?.card);
     case 'checklist':
-      return (await prisma.checklist.findUnique({ where: { id }, select: { card: { select: cardBoard } } }))?.card.list
-        .boardId ?? null;
+      return ofCard((await prisma.checklist.findUnique({ where: { id }, select }))?.card);
     case 'attachment':
-      return (await prisma.attachment.findUnique({ where: { id }, select: { card: { select: cardBoard } } }))?.card.list
-        .boardId ?? null;
+      return ofCard((await prisma.attachment.findUnique({ where: { id }, select }))?.card);
     case 'item':
-      return (
-        await prisma.checklistItem.findUnique({
-          where: { id },
-          select: { checklist: { select: { card: { select: cardBoard } } } },
-        })
-      )?.checklist.card.list.boardId ?? null;
+      return ofCard(
+        (await prisma.checklistItem.findUnique({ where: { id }, select: { checklist: { select } } }))?.checklist.card,
+      );
   }
 }
 
@@ -72,11 +72,11 @@ export function loadBoardAccess(source: BoardSource, opts: { admin?: boolean; pa
   return async (req: Request, _res: Response, next: NextFunction) => {
     const id = req.params[opts.param ?? 'id'];
     if (!isUuid(id)) throw notFound();
-    const boardId = await resolveBoardId(source, id);
-    if (!boardId) throw notFound();
-    const access = await getBoardAccess(currentUserId(req), boardId);
+    const ref = await resolveBoardRef(source, id);
+    if (!ref) throw notFound();
+    const access = await getBoardAccess(currentUserId(req), ref.boardId);
     if (opts.admin && access.role !== 'ADMIN') throw forbidden('Board admin role required');
-    req.boardAccess = access;
+    req.boardAccess = { ...access, cardId: ref.cardId };
     next();
   };
 }

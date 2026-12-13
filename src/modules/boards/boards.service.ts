@@ -1,5 +1,6 @@
 import type { BoardRole, Prisma } from '@prisma/client';
 import { generateNKeysBetween } from 'fractional-indexing';
+import { logActivity } from '../../lib/activity.js';
 import { cardSummaryInclude, toCardSummary, toLabel, toList, toMemberUser, userSelect } from '../../lib/dto.js';
 import { AppError, notFound } from '../../lib/http.js';
 import { prisma } from '../../lib/prisma.js';
@@ -122,8 +123,14 @@ export const boardsService = {
     };
   },
 
-  async update(boardId: string, data: Prisma.BoardUpdateInput) {
-    return prisma.board.update({ where: { id: boardId }, data, select: boardShape });
+  async update(
+    boardId: string,
+    userId: string,
+    data: { name?: string; description?: string | null; background?: string | null; isArchived?: boolean },
+  ) {
+    const board = await prisma.board.update({ where: { id: boardId }, data, select: boardShape });
+    await logActivity({ actorId: userId, boardId, action: 'board.updated', meta: { fields: Object.keys(data) } });
+    return board;
   },
 
   async remove(boardId: string) {

@@ -2,8 +2,10 @@ import type { Prisma } from '@prisma/client';
 import { toUser, userSelect } from '../../lib/dto.js';
 import { AppError, notFound } from '../../lib/http.js';
 import { prisma } from '../../lib/prisma.js';
+import { disconnectUser } from '../../lib/realtime.js';
 import { isUuid } from '../../middlewares/access.js';
 import { invalidateUserAuthCache } from '../../middlewares/auth.js';
+import { workspacesService } from '../workspaces/workspaces.service.js';
 
 const adminUserSelect = { ...userSelect, isActive: true, createdAt: true } satisfies Prisma.UserSelect;
 
@@ -57,6 +59,7 @@ export const adminService = {
     });
     if (!isActive) await prisma.refreshToken.deleteMany({ where: { userId: id } });
     await invalidateUserAuthCache(id);
+    if (!isActive) disconnectUser(id);
     return toAdminUser(user);
   },
 
@@ -85,8 +88,8 @@ export const adminService = {
     };
   },
 
-  async deleteWorkspace(id: string) {
+  async deleteWorkspace(actorId: string, id: string) {
     if (!isUuid(id)) throw notFound('Workspace');
-    await prisma.workspace.delete({ where: { id } });
+    await workspacesService.remove(id, actorId);
   },
 };

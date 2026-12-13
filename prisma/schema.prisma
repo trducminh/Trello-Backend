@@ -36,6 +36,12 @@ enum AuthTokenKind {
   PASSWORD_RESET
 }
 
+enum NotificationType {
+  CARD_ASSIGNED
+  COMMENT_ADDED
+  DUE_SOON
+}
+
 model User {
   id            String     @id @default(uuid()) @db.Uuid
   fullName      String
@@ -52,17 +58,19 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  ownedWorkspaces  Workspace[]
-  workspaceMembers WorkspaceMember[]
-  boardMembers     BoardMember[]
-  createdBoards    Board[]
-  createdCards     Card[]
-  cardMembers      CardMember[]
-  comments         Comment[]
-  attachments      Attachment[]
-  refreshTokens    RefreshToken[]
-  authTokens       AuthToken[]
-  activityLogs     ActivityLog[]
+  ownedWorkspaces   Workspace[]
+  workspaceMembers  WorkspaceMember[]
+  boardMembers      BoardMember[]
+  createdBoards     Board[]
+  createdCards      Card[]
+  cardMembers       CardMember[]
+  comments          Comment[]
+  attachments       Attachment[]
+  refreshTokens     RefreshToken[]
+  authTokens        AuthToken[]
+  activityLogs      ActivityLog[]
+  notifications     Notification[]    @relation("NotificationRecipient")
+  sentNotifications Notification[]    @relation("NotificationActor")
 }
 
 model Workspace {
@@ -105,12 +113,13 @@ model Board {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  members      BoardMember[]
-  lists        List[]
-  labels       Label[]
-  activityLogs ActivityLog[]
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy     User           @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  members       BoardMember[]
+  lists         List[]
+  labels        Label[]
+  activityLogs  ActivityLog[]
+  notifications Notification[]
 
   @@index([workspaceId])
 }
@@ -158,16 +167,18 @@ model Card {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  list        List          @relation(fields: [listId], references: [id], onDelete: Cascade)
-  createdBy   User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  members     CardMember[]
-  labels      CardLabel[]
-  comments    Comment[]
-  attachments Attachment[]
-  checklists  Checklist[]
-  activityLogs ActivityLog[]
+  list          List           @relation(fields: [listId], references: [id], onDelete: Cascade)
+  createdBy     User           @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  members       CardMember[]
+  labels        CardLabel[]
+  comments      Comment[]
+  attachments   Attachment[]
+  checklists    Checklist[]
+  activityLogs  ActivityLog[]
+  notifications Notification[]
 
   @@index([listId, position])
+  @@index([dueDate])
 }
 
 model CardMember {
@@ -309,7 +320,29 @@ model ActivityLog {
 
   actor User  @relation(fields: [actorId], references: [id], onDelete: Cascade)
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  card  Card? @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  card  Card? @relation(fields: [cardId], references: [id], onDelete: SetNull)
 
   @@index([boardId, createdAt])
+  @@index([cardId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  actorId   String?          @db.Uuid
+  boardId   String           @db.Uuid
+  cardId    String           @db.Uuid
+  type      NotificationType
+  data      Json             @default("{}")
+  dedupeKey String?          @unique
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user  User  @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  card  Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
 }

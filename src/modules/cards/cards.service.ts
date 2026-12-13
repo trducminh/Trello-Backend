@@ -4,6 +4,7 @@ import { AppError, notFound } from '../../lib/http.js';
 import { positionAfter, positionBetweenIds } from '../../lib/position.js';
 import { prisma } from '../../lib/prisma.js';
 import { isUuid } from '../../middlewares/access.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 import { invalidateBoardStats } from '../stats/stats.service.js';
 
 interface Ctx {
@@ -20,9 +21,15 @@ export const cardsService = {
     const last = await prisma.card.findFirst({ where: { listId }, orderBy: { position: 'desc' }, select: { position: true } });
     const card = await prisma.card.create({
       data: { listId, title, position: positionAfter(last?.position), createdById: ctx.userId },
-      include: cardSummaryInclude,
+      include: { ...cardSummaryInclude, list: { select: { name: true } } },
     });
-    logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: card.id, action: 'card.create', meta: { title, listId } });
+    await logActivity({
+      actorId: ctx.userId,
+      boardId: ctx.boardId,
+      cardId: card.id,
+      action: 'card.created',
+      meta: { title, listId, listName: card.list.name },
+    });
     await invalidateBoardStats(ctx.boardId);
     return toCardSummary(card);
   },
@@ -87,15 +94,15 @@ export const cardsService = {
       where: { id },
       data: { ...rest, ...(dueDate !== undefined ? { dueDate: dueDate === null ? null : new Date(dueDate) } : {}) },
     });
-    logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: id, action: 'card.update', meta: { fields: Object.keys(data) } });
+    await logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: id, action: 'card.updated', meta: { fields: Object.keys(data) } });
     await invalidateBoardStats(ctx.boardId);
     return summary(id);
   },
 
   async move(ctx: Ctx, id: string, input: { toListId: string; prevId?: string | null; nextId?: string | null }) {
     const [card, target] = await Promise.all([
-      prisma.card.findUniqueOrThrow({ where: { id }, select: { listId: true } }),
-      prisma.list.findUnique({ where: { id: input.toListId }, select: { boardId: true, isArchived: true } }),
+      prisma.card.findUniqueOrThrow({ where: { id }, select: { listId: true, list: { select: { name: true } } } }),
+      prisma.list.findUnique({ where: { id: input.toListId }, select: { name: true, boardId: true, isArchived: true } }),
     ]);
     if (!target || target.boardId !== ctx.boardId || target.isArchived) {
       throw new AppError('VALIDATION_ERROR', 'toListId must be an active list on the same board');
@@ -106,45 +113,62 @@ export const cardsService = {
     });
     const position = positionBetweenIds(siblings, input.prevId, input.nextId);
     await prisma.card.update({ where: { id }, data: { listId: input.toListId, position } });
-    logActivity({
-      actorId: ctx.userId,
-      boardId: ctx.boardId,
-      cardId: id,
-      action: 'card.move',
-      meta: { fromListId: card.listId, toListId: input.toListId },
-    });
+    if (card.listId !== input.toListId) {
+      await logActivity({
+        actorId: ctx.userId,
+        boardId: ctx.boardId,
+        cardId: id,
+        action: 'card.moved',
+        meta: { fromListId: card.listId, fromListName: card.list.name, toListId: input.toListId, toListName: target.name },
+      });
+    }
     await invalidateBoardStats(ctx.boardId);
     return summary(id);
   },
 
   async archive(ctx: Ctx, id: string, isArchived: boolean) {
     await prisma.card.update({ where: { id }, data: { isArchived } });
-    logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: id, action: 'card.update', meta: { isArchived } });
+    await logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: id, action: 'card.archived', meta: { isArchived } });
     await invalidateBoardStats(ctx.boardId);
     return summary(id);
   },
 
   async remove(ctx: Ctx, id: string) {
     const card = await prisma.card.delete({ where: { id }, select: { title: true } });
-    logActivity({ actorId: ctx.userId, boardId: ctx.boardId, action: 'card.delete', meta: { cardId: id, title: card.title } });
+    await logActivity({ actorId: ctx.userId, boardId: ctx.boardId, action: 'card.deleted', meta: { cardId: id, title: card.title } });
     await invalidateBoardStats(ctx.boardId);
   },
 
   async addMember(ctx: Ctx & { workspaceId: string }, id: string, userId: string) {
     const wm = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId: ctx.workspaceId, userId } },
+      include: { user: { select: { fullName: true } } },
     });
     if (!wm) throw new AppError('VALIDATION_ERROR', 'User must be a member of this board');
-    await prisma.cardMember.upsert({
-      where: { cardId_userId: { cardId: id, userId } },
-      create: { cardId: id, userId },
-      update: {},
+    const { count } = await prisma.cardMember.createMany({ data: [{ cardId: id, userId }], skipDuplicates: true });
+    if (count === 0) return;
+    await logActivity({
+      actorId: ctx.userId,
+      boardId: ctx.boardId,
+      cardId: id,
+      action: 'card.member_added',
+      meta: { userId, fullName: wm.user.fullName },
     });
+    await notificationsService.cardAssigned(ctx, id, userId);
   },
 
-  async removeMember(id: string, userId: string) {
+  async removeMember(ctx: Ctx, id: string, userId: string) {
     if (!isUuid(userId)) throw notFound('Member');
-    await prisma.cardMember.deleteMany({ where: { cardId: id, userId } });
+    const { count } = await prisma.cardMember.deleteMany({ where: { cardId: id, userId } });
+    if (count === 0) return;
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+    await logActivity({
+      actorId: ctx.userId,
+      boardId: ctx.boardId,
+      cardId: id,
+      action: 'card.member_removed',
+      meta: { userId, fullName: user?.fullName ?? '' },
+    });
   },
 
   async addLabel(ctx: Ctx, id: string, labelId: string) {

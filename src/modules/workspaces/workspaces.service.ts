@@ -2,6 +2,7 @@ import type { WorkspaceRole } from '@prisma/client';
 import { toMemberUser, userSelect } from '../../lib/dto.js';
 import { AppError, forbidden, notFound } from '../../lib/http.js';
 import { prisma } from '../../lib/prisma.js';
+import { emitBoardChanged, emitBoardDeleted, removeFromBoards, type BoardChange } from '../../lib/realtime.js';
 import { canManageWorkspace } from '../../middlewares/access.js';
 
 const boardBrief = { id: true, name: true, background: true, isArchived: true } as const;
@@ -10,6 +11,17 @@ async function getWorkspaceOrThrow(id: string) {
   const ws = await prisma.workspace.findUnique({ where: { id } });
   if (!ws) throw notFound('Workspace');
   return ws;
+}
+
+export async function workspaceBoardIds(workspaceId: string) {
+  return (await prisma.board.findMany({ where: { workspaceId }, select: { id: true } })).map((b) => b.id);
+}
+
+/** Workspace membership decides board membership, so every board of the workspace changes with it. */
+async function emitMemberChange(workspaceId: string, actorId: string, userId: string, action: BoardChange['action']) {
+  const boardIds = await workspaceBoardIds(workspaceId);
+  for (const boardId of boardIds) emitBoardChanged({ boardId, entity: 'member', action, entityId: userId, actorId });
+  return boardIds;
 }
 
 const shape = (
@@ -58,11 +70,13 @@ export const workspacesService = {
     return shape(ws, role);
   },
 
-  async remove(id: string) {
+  async remove(id: string, actorId: string) {
+    const boardIds = await workspaceBoardIds(id);
     await prisma.workspace.delete({ where: { id } });
+    for (const boardId of boardIds) emitBoardDeleted(boardId, actorId);
   },
 
-  async addMember(workspaceId: string, data: { email: string; role: 'ADMIN' | 'MEMBER' }) {
+  async addMember(workspaceId: string, actorId: string, data: { email: string; role: 'ADMIN' | 'MEMBER' }) {
     const user = await prisma.user.findUnique({ where: { email: data.email }, select: userSelect });
     if (!user) throw notFound('No account with this email');
     const existing = await prisma.workspaceMember.findUnique({
@@ -70,10 +84,11 @@ export const workspacesService = {
     });
     if (existing) throw new AppError('CONFLICT', 'User is already a member of this workspace');
     const m = await prisma.workspaceMember.create({ data: { workspaceId, userId: user.id, role: data.role } });
+    await emitMemberChange(workspaceId, actorId, user.id, 'created');
     return toMemberUser(user, m.role);
   },
 
-  async updateMember(workspaceId: string, userId: string, role: 'ADMIN' | 'MEMBER') {
+  async updateMember(workspaceId: string, actorId: string, userId: string, role: 'ADMIN' | 'MEMBER') {
     const m = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       include: { user: { select: userSelect } },
@@ -81,6 +96,7 @@ export const workspacesService = {
     if (!m) throw notFound('Member');
     if (m.role === 'OWNER') throw forbidden('The owner role cannot be changed');
     const updated = await prisma.workspaceMember.update({ where: { id: m.id }, data: { role } });
+    await emitMemberChange(workspaceId, actorId, userId, 'updated');
     return toMemberUser(m.user, updated.role);
   },
 
@@ -94,7 +110,10 @@ export const workspacesService = {
     await prisma.$transaction([
       prisma.cardMember.deleteMany({ where: { userId: targetId, card: { list: { board: { workspaceId } } } } }),
       prisma.boardMember.deleteMany({ where: { userId: targetId, board: { workspaceId } } }),
+      prisma.notification.deleteMany({ where: { userId: targetId, board: { workspaceId } } }),
       prisma.workspaceMember.delete({ where: { id: m.id } }),
     ]);
+    // Emit first: the removed user's open board refetches and shows that access is gone.
+    removeFromBoards(targetId, await emitMemberChange(workspaceId, actor.userId, targetId, 'deleted'));
   },
 };

@@ -34,8 +34,8 @@ export function bearerToken(req: Request) {
   return header.slice(7).trim() || null;
 }
 
-export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
-  const token = bearerToken(req);
+/** Full access token check shared by HTTP requests and the Socket.IO handshake. */
+export async function authenticateToken(token: string | null) {
   if (!token) throw new AppError('UNAUTHORIZED', 'Missing access token');
   const claims = verifyAccessToken(token);
 
@@ -47,7 +47,11 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   if (!state || state.tv !== claims.tv) throw new AppError('TOKEN_INVALID', 'Token revoked');
   if (!state.isActive) throw new AppError('ACCOUNT_DISABLED', 'Account is disabled');
 
-  req.auth = { userId: claims.sub, systemRole: state.systemRole, jti: claims.jti, exp: claims.exp };
+  return { userId: claims.sub, systemRole: state.systemRole, jti: claims.jti, exp: claims.exp };
+}
+
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
+  req.auth = await authenticateToken(bearerToken(req));
   next();
 }
 

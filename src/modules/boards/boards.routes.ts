@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { noContent, ok } from '../../lib/http.js';
+import { emitBoardDeleted } from '../../lib/realtime.js';
 import { boardAccessOf, loadBoardAccess, loadWorkspaceAccess, workspaceAccessOf, param } from '../../middlewares/access.js';
 import { currentUserId } from '../../middlewares/auth.js';
+import { broadcast } from '../../middlewares/boardChange.js';
 import { boardStats } from '../stats/stats.service.js';
 import {
   archiveSchema,
@@ -32,22 +34,32 @@ boardsRouter.get('/boards/:id', loadBoardAccess('board'), async (req, res) => {
 });
 
 boardsRouter.patch('/boards/:id', loadBoardAccess('board', { admin: true }), async (req, res) => {
-  ok(res, await boardsService.update(boardAccessOf(req).boardId, updateBoardSchema.parse(req.body)));
+  const { boardId } = boardAccessOf(req);
+  const board = await boardsService.update(boardId, currentUserId(req), updateBoardSchema.parse(req.body));
+  broadcast(req, 'board', 'updated', boardId);
+  ok(res, board);
 });
 
 boardsRouter.patch('/boards/:id/archive', loadBoardAccess('board', { admin: true }), async (req, res) => {
-  ok(res, await boardsService.update(boardAccessOf(req).boardId, archiveSchema.parse(req.body)));
+  const { boardId } = boardAccessOf(req);
+  const board = await boardsService.update(boardId, currentUserId(req), archiveSchema.parse(req.body));
+  broadcast(req, 'board', 'archived', boardId);
+  ok(res, board);
 });
 
 boardsRouter.delete('/boards/:id', loadBoardAccess('board', { admin: true }), async (req, res) => {
-  await boardsService.remove(boardAccessOf(req).boardId);
+  const { boardId } = boardAccessOf(req);
+  await boardsService.remove(boardId);
+  emitBoardDeleted(boardId, currentUserId(req));
   noContent(res);
 });
 
 boardsRouter.put('/boards/:id/members/:userId', loadBoardAccess('board', { admin: true }), async (req, res) => {
   const { boardId, workspaceId } = boardAccessOf(req);
   const { role } = boardMemberSchema.parse(req.body);
-  ok(res, await boardsService.setMemberRole(boardId, workspaceId, param(req, 'userId'), role));
+  const member = await boardsService.setMemberRole(boardId, workspaceId, param(req, 'userId'), role);
+  broadcast(req, 'member', 'updated', member.userId);
+  ok(res, member);
 });
 
 boardsRouter.get('/boards/:id/cards/search', loadBoardAccess('board'), async (req, res) => {

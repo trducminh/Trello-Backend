@@ -33,17 +33,17 @@ workspacesRouter.patch('/:id', loadWorkspaceAccess({ manage: true }), async (req
 });
 
 workspacesRouter.delete('/:id', loadWorkspaceAccess({ owner: true }), async (req, res) => {
-  await workspacesService.remove(workspaceAccessOf(req).workspaceId);
+  await workspacesService.remove(workspaceAccessOf(req).workspaceId, currentUserId(req));
   noContent(res);
 });
 
 workspacesRouter.post('/:id/members', loadWorkspaceAccess({ manage: true }), async (req, res) => {
-  ok(res, await workspacesService.addMember(workspaceAccessOf(req).workspaceId, addMemberSchema.parse(req.body)), 201);
+  ok(res, await workspacesService.addMember(workspaceAccessOf(req).workspaceId, currentUserId(req), addMemberSchema.parse(req.body)), 201);
 });
 
 workspacesRouter.patch('/:id/members/:userId', loadWorkspaceAccess({ manage: true }), async (req, res) => {
   const { role } = updateMemberSchema.parse(req.body);
-  ok(res, await workspacesService.updateMember(workspaceAccessOf(req).workspaceId, param(req, 'userId'), role));
+  ok(res, await workspacesService.updateMember(workspaceAccessOf(req).workspaceId, currentUserId(req), param(req, 'userId'), role));
 });
 
 workspacesRouter.delete('/:id/members/:userId', loadWorkspaceAccess(), async (req, res) => {

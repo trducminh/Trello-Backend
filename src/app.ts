@@ -9,6 +9,7 @@ import { logger } from './lib/logger.js';
 import { requireAuth } from './middlewares/auth.js';
 import { errorHandler, notFoundHandler } from './middlewares/error.js';
 import { apiLimiter } from './middlewares/rateLimit.js';
+import { activityRouter } from './modules/activity/activity.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 import { attachmentsRouter } from './modules/attachments/attachments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -18,6 +19,7 @@ import { checklistsRouter } from './modules/checklists/checklists.routes.js';
 import { commentsRouter } from './modules/comments/comments.routes.js';
 import { labelsRouter } from './modules/labels/labels.routes.js';
 import { listsRouter } from './modules/lists/lists.routes.js';
+import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.routes.js';
 
@@ -47,6 +49,8 @@ export function createApp() {
   protectedApi.use(requireAuth);
   protectedApi.use('/workspaces', workspacesRouter);
   protectedApi.use('/admin', adminRouter);
+  protectedApi.use('/notifications', notificationsRouter);
+  protectedApi.use(activityRouter);
   protectedApi.use(boardsRouter);
   protectedApi.use(labelsRouter);
   protectedApi.use(listsRouter);

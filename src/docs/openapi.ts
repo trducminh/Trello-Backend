@@ -55,6 +55,14 @@ const routes: RouteDoc[] = [
   R('get', '/boards/{id}/cards/search', 'Boards', 'Search cards', { query: ['q', 'memberId', 'labelId', 'listId', 'priority', 'due'] }),
   R('get', '/boards/{id}/stats', 'Boards', 'Board stats'),
 
+  R('get', '/boards/{id}/activity', 'Activity', 'Board activity, newest first', { query: ['cursor', 'limit'] }),
+  R('get', '/cards/{id}/activity', 'Activity', 'Card activity, newest first', { query: ['cursor', 'limit'] }),
+
+  R('get', '/notifications', 'Notifications', 'My notifications, newest first', { query: ['cursor', 'limit', 'unreadOnly'] }),
+  R('get', '/notifications/unread-count', 'Notifications', 'Unread count'),
+  R('patch', '/notifications/{id}/read', 'Notifications', 'Mark one as read'),
+  R('post', '/notifications/read-all', 'Notifications', 'Mark all as read'),
+
   R('get', '/boards/{id}/labels', 'Labels', 'List labels'),
   R('post', '/boards/{id}/labels', 'Labels', 'Create label', { status: 201, body: { name: 'string', color: '#RRGGBB' } }),
   R('patch', '/labels/{id}', 'Labels', 'Update label', { body: { name: 'string?', color: '#RRGGBB?' } }),

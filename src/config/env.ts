@@ -11,6 +11,10 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   APP_URL: z.string().url().default('http://localhost:3000'),
   LOG_LEVEL: z.string().default('info'),
+  SOCKET_CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:3000,http://localhost:5173')
+    .transform((v) => v.split(',').map((o) => o.trim()).filter(Boolean)),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default('redis://localhost:6379'),

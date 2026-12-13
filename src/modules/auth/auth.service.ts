@@ -7,6 +7,7 @@ import { signAccessToken, verifyAccessToken } from '../../lib/jwt.js';
 import { logger } from '../../lib/logger.js';
 import { dummyVerify, hashPassword, verifyPassword } from '../../lib/password.js';
 import { prisma } from '../../lib/prisma.js';
+import { disconnectUser } from '../../lib/realtime.js';
 import { isRedisReady, redis } from '../../lib/redis.js';
 import { invalidateUserAuthCache } from '../../middlewares/auth.js';
 import { consumeOrThrow, createLimiter } from '../../middlewares/rateLimit.js';
@@ -57,6 +58,7 @@ async function revokeAllSessions(userId: string) {
     prisma.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } }),
   ]);
   await invalidateUserAuthCache(userId);
+  disconnectUser(userId);
 }
 
 export const authService = {

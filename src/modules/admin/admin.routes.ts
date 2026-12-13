@@ -27,6 +27,6 @@ adminRouter.get('/workspaces', async (req, res) => {
 });
 
 adminRouter.delete('/workspaces/:id', async (req, res) => {
-  await adminService.deleteWorkspace(param(req));
+  await adminService.deleteWorkspace(currentUserId(req), param(req));
   noContent(res);
 });

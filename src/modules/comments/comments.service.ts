@@ -1,7 +1,8 @@
-import { logActivity } from '../../lib/activity.js';
+import { excerpt, logActivity } from '../../lib/activity.js';
 import { toUser, userSelect } from '../../lib/dto.js';
 import { forbidden, notFound } from '../../lib/http.js';
 import { prisma } from '../../lib/prisma.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 const include = { user: { select: userSelect } } as const;
 
@@ -22,7 +23,14 @@ async function ownComment(id: string, userId: string) {
 export const commentsService = {
   async create(ctx: { userId: string; boardId: string }, cardId: string, content: string) {
     const c = await prisma.comment.create({ data: { cardId, userId: ctx.userId, content }, include });
-    logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId, action: 'comment.create', meta: { commentId: c.id } });
+    await logActivity({
+      actorId: ctx.userId,
+      boardId: ctx.boardId,
+      cardId,
+      action: 'comment.created',
+      meta: { commentId: c.id, excerpt: excerpt(content) },
+    });
+    await notificationsService.commentAdded(ctx, cardId, content);
     return shape(c);
   },
 

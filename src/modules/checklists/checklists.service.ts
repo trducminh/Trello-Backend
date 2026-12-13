@@ -1,3 +1,4 @@
+import { logActivity } from '../../lib/activity.js';
 import { positionAfter } from '../../lib/position.js';
 import { prisma } from '../../lib/prisma.js';
 
@@ -37,11 +38,26 @@ export const checklistsService = {
     return item(await prisma.checklistItem.create({ data: { checklistId, content, position: positionAfter(last?.position) } }));
   },
 
-  async updateItem(id: string, data: { content?: string; isCompleted?: boolean }) {
-    return item(await prisma.checklistItem.update({ where: { id }, data }));
+  async updateItem(
+    ctx: { userId: string; boardId: string; cardId?: string },
+    id: string,
+    data: { content?: string; isCompleted?: boolean },
+  ) {
+    const before = await prisma.checklistItem.findUniqueOrThrow({ where: { id }, select: { isCompleted: true } });
+    const updated = await prisma.checklistItem.update({ where: { id }, data });
+    if (updated.isCompleted !== before.isCompleted) {
+      await logActivity({
+        actorId: ctx.userId,
+        boardId: ctx.boardId,
+        cardId: ctx.cardId,
+        action: 'checklist_item.completed',
+        meta: { itemId: id, content: updated.content, isCompleted: updated.isCompleted },
+      });
+    }
+    return { ...item(updated), checklistId: updated.checklistId };
   },
 
   async removeItem(id: string) {
-    await prisma.checklistItem.delete({ where: { id } });
+    return prisma.checklistItem.delete({ where: { id }, select: { checklistId: true } });
   },
 };

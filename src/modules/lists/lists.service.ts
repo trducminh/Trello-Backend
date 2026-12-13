@@ -1,34 +1,47 @@
+import { logActivity } from '../../lib/activity.js';
 import { toList } from '../../lib/dto.js';
 import { positionAfter, positionBetweenIds } from '../../lib/position.js';
 import { prisma } from '../../lib/prisma.js';
 import { invalidateBoardStats } from '../stats/stats.service.js';
 
+interface Ctx {
+  userId: string;
+  boardId: string;
+}
+
 export const listsService = {
-  async create(boardId: string, name: string) {
+  async create({ userId, boardId }: Ctx, name: string) {
     const last = await prisma.list.findFirst({ where: { boardId }, orderBy: { position: 'desc' }, select: { position: true } });
     const list = await prisma.list.create({ data: { boardId, name, position: positionAfter(last?.position) } });
     await invalidateBoardStats(boardId);
+    await logActivity({ actorId: userId, boardId, action: 'list.created', meta: { listId: list.id, name } });
     return { ...toList(list), cards: [] };
   },
 
-  async update(id: string, boardId: string, data: { name?: string; isDone?: boolean }) {
+  async update({ userId, boardId }: Ctx, id: string, data: { name?: string; isDone?: boolean }) {
     const list = await prisma.list.update({ where: { id }, data });
     await invalidateBoardStats(boardId);
+    if (data.name !== undefined) {
+      await logActivity({ actorId: userId, boardId, action: 'list.renamed', meta: { listId: id, name: list.name } });
+    }
     return toList(list);
   },
 
-  async move(id: string, boardId: string, prevId?: string | null, nextId?: string | null) {
+  async move({ userId, boardId }: Ctx, id: string, prevId?: string | null, nextId?: string | null) {
     const siblings = await prisma.list.findMany({
       where: { boardId, isArchived: false, id: { not: id } },
       select: { id: true, position: true },
     });
     const position = positionBetweenIds(siblings, prevId, nextId);
-    return toList(await prisma.list.update({ where: { id }, data: { position } }));
+    const list = await prisma.list.update({ where: { id }, data: { position } });
+    await logActivity({ actorId: userId, boardId, action: 'list.moved', meta: { listId: id, name: list.name } });
+    return toList(list);
   },
 
-  async archive(id: string, boardId: string, isArchived: boolean) {
+  async archive({ userId, boardId }: Ctx, id: string, isArchived: boolean) {
     const list = await prisma.list.update({ where: { id }, data: { isArchived } });
     await invalidateBoardStats(boardId);
+    await logActivity({ actorId: userId, boardId, action: 'list.archived', meta: { listId: id, name: list.name, isArchived } });
     return toList(list);
   },
 

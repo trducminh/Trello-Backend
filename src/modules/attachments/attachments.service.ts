@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { logActivity } from '../../lib/activity.js';
 import { toUser, userSelect } from '../../lib/dto.js';
 import { AppError, forbidden, notFound } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
@@ -28,7 +29,7 @@ const shape = (a: {
 });
 
 export const attachmentsService = {
-  async upload(userId: string, cardId: string, file: Express.Multer.File | undefined) {
+  async upload({ userId, boardId }: { userId: string; boardId: string }, cardId: string, file: Express.Multer.File | undefined) {
     if (!file) throw new AppError('VALIDATION_ERROR', 'Missing file field "file"');
     const fileName = decodeFileName(file.originalname).slice(0, 255) || 'file';
     const mimeType = file.mimetype || 'application/octet-stream';
@@ -38,6 +39,7 @@ export const attachmentsService = {
       data: { cardId, fileName, objectKey, size: file.size, mimeType, uploadedById: userId },
       include: { uploadedBy: { select: userSelect } },
     });
+    await logActivity({ actorId: userId, boardId, cardId, action: 'attachment.added', meta: { attachmentId: a.id, fileName } });
     return shape(a);
   },
 

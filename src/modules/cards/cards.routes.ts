@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { noContent, ok } from '../../lib/http.js';
 import { boardAccessOf, loadBoardAccess, param } from '../../middlewares/access.js';
 import { currentUserId } from '../../middlewares/auth.js';
+import { broadcast } from '../../middlewares/boardChange.js';
 import {
   archiveCardSchema,
   cardLabelSchema,
@@ -22,7 +23,9 @@ export const cardsRouter = Router();
 
 cardsRouter.post('/lists/:id/cards', loadBoardAccess('list'), async (req, res) => {
   const { title } = createCardSchema.parse(req.body);
-  ok(res, await cardsService.create(ctx(req), param(req), title), 201);
+  const card = await cardsService.create(ctx(req), param(req), title);
+  broadcast(req, 'card', 'created', card.id, card.id);
+  ok(res, card, 201);
 });
 
 cardsRouter.get('/cards/:id', loadBoardAccess('card'), async (req, res) => {
@@ -30,41 +33,52 @@ cardsRouter.get('/cards/:id', loadBoardAccess('card'), async (req, res) => {
 });
 
 cardsRouter.patch('/cards/:id', loadBoardAccess('card'), async (req, res) => {
-  ok(res, await cardsService.update(ctx(req), param(req), updateCardSchema.parse(req.body)));
+  const card = await cardsService.update(ctx(req), param(req), updateCardSchema.parse(req.body));
+  broadcast(req, 'card', 'updated', card.id);
+  ok(res, card);
 });
 
 cardsRouter.patch('/cards/:id/move', loadBoardAccess('card'), async (req, res) => {
-  ok(res, await cardsService.move(ctx(req), param(req), moveCardSchema.parse(req.body)));
+  const card = await cardsService.move(ctx(req), param(req), moveCardSchema.parse(req.body));
+  broadcast(req, 'card', 'moved', card.id);
+  ok(res, card);
 });
 
 cardsRouter.patch('/cards/:id/archive', loadBoardAccess('card'), async (req, res) => {
   const { isArchived } = archiveCardSchema.parse(req.body);
-  ok(res, await cardsService.archive(ctx(req), param(req), isArchived));
+  const card = await cardsService.archive(ctx(req), param(req), isArchived);
+  broadcast(req, 'card', 'archived', card.id);
+  ok(res, card);
 });
 
 cardsRouter.delete('/cards/:id', loadBoardAccess('card'), async (req, res) => {
   await cardsService.remove(ctx(req), param(req));
+  broadcast(req, 'card', 'deleted', param(req));
   noContent(res);
 });
 
 cardsRouter.post('/cards/:id/members', loadBoardAccess('card'), async (req, res) => {
   const { userId } = cardMemberSchema.parse(req.body);
   await cardsService.addMember(ctx(req), param(req), userId);
+  broadcast(req, 'card', 'updated', param(req));
   noContent(res);
 });
 
 cardsRouter.delete('/cards/:id/members/:userId', loadBoardAccess('card'), async (req, res) => {
-  await cardsService.removeMember(param(req), param(req, 'userId'));
+  await cardsService.removeMember(ctx(req), param(req), param(req, 'userId'));
+  broadcast(req, 'card', 'updated', param(req));
   noContent(res);
 });
 
 cardsRouter.post('/cards/:id/labels', loadBoardAccess('card'), async (req, res) => {
   const { labelId } = cardLabelSchema.parse(req.body);
   await cardsService.addLabel(ctx(req), param(req), labelId);
+  broadcast(req, 'card', 'updated', param(req));
   noContent(res);
 });
 
 cardsRouter.delete('/cards/:id/labels/:labelId', loadBoardAccess('card'), async (req, res) => {
   await cardsService.removeLabel(param(req), param(req, 'labelId'));
+  broadcast(req, 'card', 'updated', param(req));
   noContent(res);
 });

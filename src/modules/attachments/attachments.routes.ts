@@ -3,6 +3,7 @@ import { noContent, ok } from '../../lib/http.js';
 import { uploadSingle } from '../../lib/upload.js';
 import { boardAccessOf, loadBoardAccess, param } from '../../middlewares/access.js';
 import { currentUserId } from '../../middlewares/auth.js';
+import { broadcast } from '../../middlewares/boardChange.js';
 import { attachmentsService } from './attachments.service.js';
 
 const asciiFallback = (name: string) => name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
@@ -11,7 +12,10 @@ const asciiFallback = (name: string) => name.replace(/[^\x20-\x7E]/g, '_').repla
 export const attachmentsRouter = Router();
 
 attachmentsRouter.post('/cards/:id/attachments', loadBoardAccess('card'), uploadSingle, async (req, res) => {
-  ok(res, await attachmentsService.upload(currentUserId(req), param(req), req.file), 201);
+  const ctx = { userId: currentUserId(req), boardId: boardAccessOf(req).boardId };
+  const attachment = await attachmentsService.upload(ctx, param(req), req.file);
+  broadcast(req, 'attachment', 'created', attachment.id);
+  ok(res, attachment, 201);
 });
 
 attachmentsRouter.get('/attachments/:id/download', loadBoardAccess('attachment'), async (req, res) => {
@@ -29,5 +33,6 @@ attachmentsRouter.get('/attachments/:id/download', loadBoardAccess('attachment')
 
 attachmentsRouter.delete('/attachments/:id', loadBoardAccess('attachment'), async (req, res) => {
   await attachmentsService.remove(param(req), currentUserId(req), boardAccessOf(req).role === 'ADMIN');
+  broadcast(req, 'attachment', 'deleted', param(req));
   noContent(res);
 });
