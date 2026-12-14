@@ -27,6 +27,8 @@ vi.mock('../src/lib/redis.js', () => ({
   cacheSet: vi.fn(async () => undefined),
   cacheDel: vi.fn(async () => undefined),
 }));
+const sendTokenLink = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/mailer.js', () => ({ sendTokenLink }));
 vi.mock('../src/middlewares/rateLimit.js', () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
   return {
@@ -77,6 +79,7 @@ beforeEach(() => {
     else for (const fn of Object.values(model as Record<string, ReturnType<typeof vi.fn>>)) fn.mockReset();
   }
   redisState.revoked.clear();
+  sendTokenLink.mockReset();
   prismaMock.user.findUnique.mockResolvedValue({ tokenVersion: 0, isActive: true, systemRole: 'USER' });
 });
 
@@ -355,6 +358,41 @@ describe('auth routes', () => {
     expect(res.status).toBe(201);
     expect(res.body.data.message).toBeTypeOf('string');
     expect(prismaMock.user.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('forgot password email', () => {
+  const forgot = () => request(app).post('/api/auth/forgot-password').send({ email: baseUser.email });
+
+  it('emails a reset token whose hash is stored', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(baseUser);
+    expect((await forgot()).status).toBe(200);
+    expect(sendTokenLink).toHaveBeenCalledWith('resetPassword', baseUser.email, expect.any(String));
+    const { sha256 } = await import('../src/modules/auth/auth.service.js');
+    expect(prismaMock.authToken.create.mock.calls[0][0].data.tokenHash).toBe(sha256(sendTokenLink.mock.calls[0][2]));
+  });
+
+  it('sends nothing for an unknown email but answers the same', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(baseUser);
+    const known = await forgot();
+    sendTokenLink.mockReset();
+    prismaMock.user.findUnique.mockResolvedValue(null);
+    const unknown = await forgot();
+    expect(unknown.status).toBe(known.status);
+    expect(unknown.body).toEqual(known.body);
+    expect(sendTokenLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('recent cards', () => {
+  it('keeps the activity order and drops cards that vanished', async () => {
+    const card = (id: string) => ({ id, title: id, dueDate: null, list: { name: 'L', isDone: false, board: { id: BOARD_ID, name: 'B', background: null } } });
+    prismaMock.activityLog.groupBy.mockResolvedValue([{ cardId: 'b' }, { cardId: 'gone' }, { cardId: 'a' }]);
+    prismaMock.card.findMany.mockResolvedValue([card('a'), card('b')]);
+    const res = await request(app).get('/api/users/me/recent-cards').set('Authorization', bearer());
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((c: { id: string }) => c.id)).toEqual(['b', 'a']);
+    expect(res.body.data[0]).toEqual({ id: 'b', title: 'b', dueDate: null, list: { name: 'L', isDone: false }, board: { id: BOARD_ID, name: 'B', background: null } });
   });
 });
 

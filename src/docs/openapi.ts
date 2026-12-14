@@ -26,12 +26,13 @@ const routes: RouteDoc[] = [
   R('post', '/auth/login', 'Auth', 'Login -> {accessToken, user} + refresh cookie', { auth: 'none', body: { email: 'string', password: 'string' } }),
   R('post', '/auth/renew', 'Auth', 'Rotate refresh cookie -> {accessToken, user}', { auth: 'cookie' }),
   R('post', '/auth/logout', 'Auth', 'Logout this device', { auth: 'cookie', status: 204 }),
-  R('post', '/auth/forgot-password', 'Auth', 'Request reset link (logged)', { auth: 'none', body: { email: 'string' } }),
+  R('post', '/auth/forgot-password', 'Auth', 'Request reset link by email', { auth: 'none', body: { email: 'string' } }),
   R('post', '/auth/reset-password', 'Auth', 'Reset password with token', { auth: 'none', body: { token: 'string', newPassword: 'string' } }),
   R('post', '/auth/change-password', 'Auth', 'Change password, revoke other sessions', { body: { currentPassword: 'string', newPassword: 'string' } }),
 
   R('get', '/users/me', 'Users', 'Current user'),
   R('patch', '/users/me', 'Users', 'Update profile', { body: { fullName: 'string' } }),
+  R('get', '/users/me/recent-cards', 'Users', 'Cards I acted on most recently'),
   R('post', '/users/me/avatar', 'Users', 'Upload avatar (image/*)', { multipart: true }),
   R('get', '/users/{id}/avatar', 'Users', 'Avatar image (public)', { auth: 'none' }),
 

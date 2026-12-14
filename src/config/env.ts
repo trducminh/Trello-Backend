@@ -34,6 +34,14 @@ const schema = z.object({
 
   COOKIE_SECURE: bool(false),
   EMAIL_VERIFICATION_REQUIRED: bool(false),
+
+  // Empty SMTP_HOST = emails are not sent, links are only logged.
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: bool(false),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  MAIL_FROM: z.string().default('TaskBoard <no-reply@taskboard.local>'),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -5,6 +5,7 @@ import { toUser } from '../../lib/dto.js';
 import { AppError } from '../../lib/http.js';
 import { signAccessToken, verifyAccessToken } from '../../lib/jwt.js';
 import { logger } from '../../lib/logger.js';
+import { sendTokenLink } from '../../lib/mailer.js';
 import { dummyVerify, hashPassword, verifyPassword } from '../../lib/password.js';
 import { prisma } from '../../lib/prisma.js';
 import { disconnectUser } from '../../lib/realtime.js';
@@ -82,7 +83,7 @@ export const authService = {
           expiresAt: new Date(Date.now() + VERIFY_TTL_MS),
         },
       });
-      logger.info({ link: `${env.APP_URL}/verify-email?token=${raw}` }, 'email verification link (no SMTP in MVP)');
+      sendTokenLink('verifyEmail', user.email, raw);
     }
     return { message };
   },
@@ -199,7 +200,7 @@ export const authService = {
         expiresAt: new Date(Date.now() + RESET_TTL_MS),
       },
     });
-    logger.info({ link: `${env.APP_URL}/reset-password?token=${raw}` }, 'password reset link (no SMTP in MVP)');
+    sendTokenLink('resetPassword', user.email, raw);
     return { message };
   },
 
