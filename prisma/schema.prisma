@@ -40,46 +40,95 @@ enum NotificationType {
   CARD_ASSIGNED
   COMMENT_ADDED
   DUE_SOON
+  SUPPORT_REPLY
+  SUPPORT_STATUS
+}
+
+enum AccountRestriction {
+  LOCKED
+  DISABLED
+}
+
+enum AuditEntity {
+  USER
+  WORKSPACE
+  BOARD
+  CARD
+  SUPPORT
+}
+
+enum AuditResult {
+  SUCCESS
+  FAILURE
+}
+
+enum TicketType {
+  TECHNICAL
+  ACCOUNT
+  FEATURE
+  OTHER
+}
+
+enum TicketStatus {
+  PENDING
+  IN_PROGRESS
+  WAITING
+  RESOLVED
 }
 
 model User {
-  id            String     @id @default(uuid()) @db.Uuid
-  fullName      String
-  email         String     @unique
-  passwordHash  String
-  avatarKey     String?
-  systemRole    SystemRole @default(USER)
-  emailVerified Boolean    @default(false)
-  tokenVersion  Int        @default(0)
-  failedLogins  Int        @default(0)
-  lockedUntil   DateTime?
-  isActive      Boolean    @default(true)
-  lastLoginAt   DateTime?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  id                String              @id @default(uuid()) @db.Uuid
+  fullName          String
+  email             String              @unique
+  passwordHash      String
+  avatarKey         String?
+  systemRole        SystemRole          @default(USER)
+  emailVerified     Boolean             @default(false)
+  tokenVersion      Int                 @default(0)
+  failedLogins      Int                 @default(0)
+  lockedUntil       DateTime?
+  isActive          Boolean             @default(true)
+  lastLoginAt       DateTime?
+  // Why an admin set isActive = false. Unrelated to lockedUntil (automatic lockout after failed logins).
+  restriction       AccountRestriction?
+  restrictionReason String?
+  restrictedAt      DateTime?
+  restrictedById    String?             @db.Uuid
+  unrestrictedAt    DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
-  ownedWorkspaces   Workspace[]
-  workspaceMembers  WorkspaceMember[]
-  boardMembers      BoardMember[]
-  createdBoards     Board[]
-  createdCards      Card[]
-  cardMembers       CardMember[]
-  comments          Comment[]
-  attachments       Attachment[]
-  refreshTokens     RefreshToken[]
-  authTokens        AuthToken[]
-  activityLogs      ActivityLog[]
-  notifications     Notification[]    @relation("NotificationRecipient")
-  sentNotifications Notification[]    @relation("NotificationActor")
+  ownedWorkspaces    Workspace[]
+  workspaceMembers   WorkspaceMember[]
+  boardMembers       BoardMember[]
+  createdBoards      Board[]
+  createdCards       Card[]
+  cardMembers        CardMember[]
+  comments           Comment[]
+  attachments        Attachment[]
+  refreshTokens      RefreshToken[]
+  authTokens         AuthToken[]
+  activityLogs       ActivityLog[]
+  notifications      Notification[]      @relation("NotificationRecipient")
+  sentNotifications  Notification[]      @relation("NotificationActor")
+  restrictedBy       User?               @relation("UserRestriction", fields: [restrictedById], references: [id], onDelete: SetNull)
+  restrictedUsers    User[]              @relation("UserRestriction")
+  supportTickets     SupportTicket[]     @relation("TicketOwner")
+  assignedTickets    SupportTicket[]     @relation("TicketAssignee")
+  supportMessages    SupportMessage[]
+  supportAttachments SupportAttachment[]
 }
 
 model Workspace {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String
-  description String?
-  ownerId     String   @db.Uuid
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  description  String?
+  ownerId      String   @db.Uuid
+  // Workload thresholds on unfinished cards: <= low is light, > high is overloaded.
+  workloadLow  Int      @default(5)
+  workloadHigh Int      @default(10)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   owner   User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   members WorkspaceMember[]
@@ -330,19 +379,99 @@ model Notification {
   id        String           @id @default(uuid()) @db.Uuid
   userId    String           @db.Uuid
   actorId   String?          @db.Uuid
-  boardId   String           @db.Uuid
-  cardId    String           @db.Uuid
+  boardId   String?          @db.Uuid
+  cardId    String?          @db.Uuid
+  ticketId  String?          @db.Uuid
   type      NotificationType
   data      Json             @default("{}")
   dedupeKey String?          @unique
   readAt    DateTime?
   createdAt DateTime         @default(now())
 
-  user  User  @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
-  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
-  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  card  Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user   User           @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor  User?          @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  board  Board?         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  card   Card?          @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  ticket SupportTicket? @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+}
+
+// No foreign keys on purpose: entries must outlive the users and entities they describe.
+model AuditLog {
+  id         String      @id @default(uuid()) @db.Uuid
+  actorId    String?     @db.Uuid
+  actorName  String?
+  actorEmail String?
+  action     String
+  entityType AuditEntity
+  entityId   String?     @db.Uuid
+  entityName String?
+  result     AuditResult @default(SUCCESS)
+  ip         String?
+  meta       Json        @default("{}")
+  createdAt  DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}
+
+model SupportTicket {
+  id          String       @id @default(uuid()) @db.Uuid
+  code        Int          @unique @default(autoincrement())
+  userId      String       @db.Uuid
+  assigneeId  String?      @db.Uuid
+  title       String
+  type        TicketType
+  description String
+  priority    Priority     @default(MEDIUM)
+  status      TicketStatus @default(PENDING)
+  resolvedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user          User                @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  assignee      User?               @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages      SupportMessage[]
+  attachments   SupportAttachment[]
+  notifications Notification[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model SupportMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  ticketId  String   @db.Uuid
+  authorId  String   @db.Uuid
+  isStaff   Boolean
+  content   String
+  createdAt DateTime @default(now())
+
+  ticket      SupportTicket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author      User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  attachments SupportAttachment[]
+
+  @@index([ticketId, createdAt])
+}
+
+model SupportAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  ticketId     String   @db.Uuid
+  // Null = attached to the ticket itself rather than to a reply.
+  messageId    String?  @db.Uuid
+  fileName     String
+  objectKey    String
+  size         Int
+  mimeType     String
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  ticket     SupportTicket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  message    SupportMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploadedBy User            @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
 }

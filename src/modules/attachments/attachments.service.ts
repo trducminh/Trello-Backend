@@ -1,16 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { logActivity } from '../../lib/activity.js';
 import { toUser, userSelect } from '../../lib/dto.js';
-import { AppError, forbidden, notFound } from '../../lib/http.js';
+import { forbidden, notFound } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
-import { bucket, minio, safeFileName } from '../../lib/minio.js';
+import { bucket, minio } from '../../lib/minio.js';
 import { prisma } from '../../lib/prisma.js';
-
-// busboy hands us the multipart filename as latin1; recover UTF-8 names (e.g. Vietnamese) when valid.
-export function decodeFileName(name: string) {
-  const utf8 = Buffer.from(name, 'latin1').toString('utf8');
-  return utf8.includes('�') ? name : utf8;
-}
+import { storeUpload } from '../../lib/upload.js';
 
 const shape = (a: {
   id: string;
@@ -30,16 +24,12 @@ const shape = (a: {
 
 export const attachmentsService = {
   async upload({ userId, boardId }: { userId: string; boardId: string }, cardId: string, file: Express.Multer.File | undefined) {
-    if (!file) throw new AppError('VALIDATION_ERROR', 'Missing file field "file"');
-    const fileName = decodeFileName(file.originalname).slice(0, 255) || 'file';
-    const mimeType = file.mimetype || 'application/octet-stream';
-    const objectKey = `attachments/${cardId}/${randomUUID()}-${safeFileName(fileName)}`;
-    await minio.putObject(bucket, objectKey, file.buffer, file.size, { 'Content-Type': mimeType });
+    const stored = await storeUpload(`attachments/${cardId}`, file);
     const a = await prisma.attachment.create({
-      data: { cardId, fileName, objectKey, size: file.size, mimeType, uploadedById: userId },
+      data: { cardId, ...stored, uploadedById: userId },
       include: { uploadedBy: { select: userSelect } },
     });
-    await logActivity({ actorId: userId, boardId, cardId, action: 'attachment.added', meta: { attachmentId: a.id, fileName } });
+    await logActivity({ actorId: userId, boardId, cardId, action: 'attachment.added', meta: { attachmentId: a.id, fileName: a.fileName } });
     return shape(a);
   },
 

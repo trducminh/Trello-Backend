@@ -4,6 +4,7 @@ import multer from 'multer';
 import { ZodError } from 'zod';
 import { AppError, ERROR_STATUS, type ErrorCode } from '../lib/http.js';
 import { logger } from '../lib/logger.js';
+import { auditFailure } from './audit.js';
 
 function send(res: Response, code: ErrorCode, message: string, details?: unknown) {
   res.status(ERROR_STATUS[code]).json({ error: details === undefined ? { code, message } : { code, message, details } });
@@ -18,7 +19,10 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     res.end();
     return;
   }
-  if (err instanceof AppError) return send(res, err.code, err.message, err.details);
+  if (err instanceof AppError) {
+    void auditFailure(req, err.code);
+    return send(res, err.code, err.message, err.details);
+  }
   if (err instanceof ZodError) {
     return send(res, 'VALIDATION_ERROR', 'Invalid request', err.flatten());
   }
@@ -36,5 +40,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   if (e?.type === 'entity.parse.failed') return send(res, 'VALIDATION_ERROR', 'Malformed JSON body');
 
   logger.error({ err, path: req.path }, 'unhandled error');
+  void auditFailure(req, 'INTERNAL');
   send(res, 'INTERNAL', 'Internal server error');
 }

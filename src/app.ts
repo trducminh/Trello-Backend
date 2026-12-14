@@ -20,6 +20,7 @@ import { commentsRouter } from './modules/comments/comments.routes.js';
 import { labelsRouter } from './modules/labels/labels.routes.js';
 import { listsRouter } from './modules/lists/lists.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
+import { supportRouter } from './modules/support/support.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.routes.js';
 
@@ -50,6 +51,7 @@ export function createApp() {
   protectedApi.use('/workspaces', workspacesRouter);
   protectedApi.use('/admin', adminRouter);
   protectedApi.use('/notifications', notificationsRouter);
+  protectedApi.use('/support', supportRouter);
   protectedApi.use(activityRouter);
   protectedApi.use(boardsRouter);
   protectedApi.use(labelsRouter);

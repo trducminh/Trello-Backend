@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { cookieName, env } from '../../config/env.js';
 import { AppError, noContent, ok } from '../../lib/http.js';
+import { auditAs, auditSuccess } from '../../middlewares/audit.js';
 import { bearerToken, currentUserId, requireAuth } from '../../middlewares/auth.js';
 import { authIpLimiter } from '../../middlewares/rateLimit.js';
 import {
@@ -33,8 +34,10 @@ const clearCookie = (res: Response) => res.clearCookie(cookieName, cookieOptions
 
 export const authRouter = Router();
 
-authRouter.post('/register', authIpLimiter, async (req, res) => {
-  ok(res, await authService.register(registerSchema.parse(req.body)), 201);
+authRouter.post('/register', authIpLimiter, auditAs('user.registered', 'USER', { target: false }), async (req, res) => {
+  const { userId, message } = await authService.register(registerSchema.parse(req.body));
+  if (userId) await auditSuccess(req, { entityId: userId, actorId: userId });
+  ok(res, { message }, 201);
 });
 
 authRouter.get('/verify', authIpLimiter, async (req, res) => {
@@ -42,8 +45,12 @@ authRouter.get('/verify', authIpLimiter, async (req, res) => {
   ok(res, await authService.verifyEmail(token));
 });
 
-authRouter.post('/login', authIpLimiter, async (req, res) => {
-  sendSession(res, await authService.login(loginSchema.parse(req.body), meta(req)));
+authRouter.post('/login', authIpLimiter, auditAs('auth.login', 'USER', { target: false }), async (req, res) => {
+  const input = loginSchema.parse(req.body);
+  req.audit!.actorEmail = input.email;
+  const session = await authService.login(input, meta(req));
+  await auditSuccess(req, { entityId: session.user.id });
+  sendSession(res, session);
 });
 
 authRouter.post('/renew', async (req, res) => {
@@ -57,8 +64,9 @@ authRouter.post('/renew', async (req, res) => {
   }
 });
 
-authRouter.post('/logout', async (req, res) => {
-  await authService.logout(bearerToken(req), readCookie(req));
+authRouter.post('/logout', auditAs('auth.logout', 'USER', { target: false }), async (req, res) => {
+  const userId = await authService.logout(bearerToken(req), readCookie(req));
+  if (userId) await auditSuccess(req, { entityId: userId, actorId: userId });
   clearCookie(res);
   noContent(res);
 });
@@ -67,11 +75,15 @@ authRouter.post('/forgot-password', authIpLimiter, async (req, res) => {
   ok(res, await authService.forgotPassword(forgotSchema.parse(req.body).email));
 });
 
-authRouter.post('/reset-password', authIpLimiter, async (req, res) => {
+authRouter.post('/reset-password', authIpLimiter, auditAs('auth.password_reset', 'USER', { target: false }), async (req, res) => {
   const { token, newPassword } = resetSchema.parse(req.body);
-  ok(res, await authService.resetPassword(token, newPassword));
+  const { userId, message } = await authService.resetPassword(token, newPassword);
+  await auditSuccess(req, { entityId: userId, actorId: userId });
+  ok(res, { message });
 });
 
-authRouter.post('/change-password', requireAuth, authIpLimiter, async (req, res) => {
-  sendSession(res, await authService.changePassword(currentUserId(req), changePasswordSchema.parse(req.body), meta(req)));
+authRouter.post('/change-password', requireAuth, authIpLimiter, auditAs('auth.password_changed', 'USER', { target: false }), async (req, res) => {
+  const session = await authService.changePassword(currentUserId(req), changePasswordSchema.parse(req.body), meta(req));
+  await auditSuccess(req, { entityId: session.user.id });
+  sendSession(res, session);
 });

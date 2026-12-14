@@ -62,12 +62,20 @@ async function revokeAllSessions(userId: string) {
   disconnectUser(userId);
 }
 
+export async function sendPasswordReset(user: Pick<User, 'id' | 'email'>) {
+  const raw = randomToken();
+  await prisma.authToken.create({
+    data: { userId: user.id, kind: 'PASSWORD_RESET', tokenHash: sha256(raw), expiresAt: new Date(Date.now() + RESET_TTL_MS) },
+  });
+  sendTokenLink('resetPassword', user.email, raw);
+}
+
 export const authService = {
   async register(input: { fullName: string; email: string; password: string }) {
     const message = 'Registration received. If the email can be used you can now sign in.';
     const passwordHash = await hashPassword(input.password);
     const existing = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-    if (existing) return { message };
+    if (existing) return { message, userId: null };
 
     const verified = !env.EMAIL_VERIFICATION_REQUIRED;
     const user = await prisma.user.create({
@@ -85,7 +93,7 @@ export const authService = {
       });
       sendTokenLink('verifyEmail', user.email, raw);
     }
-    return { message };
+    return { message, userId: user.id };
   },
 
   async verifyEmail(token: string) {
@@ -170,10 +178,13 @@ export const authService = {
     return issueSession(user, row.familyId, meta);
   },
 
+  /** Returns the signed out user, or null when neither token identifies one. */
   async logout(accessToken: string | null, rawRefresh: string | undefined) {
+    let userId: string | null = null;
     if (accessToken) {
       try {
         const claims = verifyAccessToken(accessToken);
+        userId = claims.sub;
         const ttl = claims.exp - Math.floor(Date.now() / 1000);
         if (ttl > 0 && isRedisReady()) await redis.set(`revoked_jti:${claims.jti}`, '1', 'EX', ttl + 60);
       } catch {
@@ -182,8 +193,12 @@ export const authService = {
     }
     if (rawRefresh) {
       const row = await prisma.refreshToken.findFirst({ where: { tokenHash: sha256(rawRefresh) } });
-      if (row) await prisma.refreshToken.deleteMany({ where: { familyId: row.familyId } });
+      if (row) {
+        userId ??= row.userId;
+        await prisma.refreshToken.deleteMany({ where: { familyId: row.familyId } });
+      }
     }
+    return userId;
   },
 
   async forgotPassword(email: string) {
@@ -191,16 +206,7 @@ export const authService = {
     await consumeOrThrow(forgotEmailLimiter, email, 'forgot_email');
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive) return { message };
-    const raw = randomToken();
-    await prisma.authToken.create({
-      data: {
-        userId: user.id,
-        kind: 'PASSWORD_RESET',
-        tokenHash: sha256(raw),
-        expiresAt: new Date(Date.now() + RESET_TTL_MS),
-      },
-    });
-    sendTokenLink('resetPassword', user.email, raw);
+    await sendPasswordReset(user);
     return { message };
   },
 
@@ -219,7 +225,7 @@ export const authService = {
     ]);
     await revokeAllSessions(row.userId);
     logger.info({ userId: row.userId }, 'password.reset');
-    return { message: 'Password has been reset. Please sign in.' };
+    return { message: 'Password has been reset. Please sign in.', userId: row.userId };
   },
 
   async changePassword(

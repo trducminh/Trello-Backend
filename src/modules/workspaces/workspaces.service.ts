@@ -97,14 +97,17 @@ export const workspacesService = {
     if (m.role === 'OWNER') throw forbidden('The owner role cannot be changed');
     const updated = await prisma.workspaceMember.update({ where: { id: m.id }, data: { role } });
     await emitMemberChange(workspaceId, actorId, userId, 'updated');
-    return toMemberUser(m.user, updated.role);
+    return { ...toMemberUser(m.user, updated.role), previousRole: m.role };
   },
 
   async removeMember(workspaceId: string, actor: { userId: string; role: WorkspaceRole }, targetParam: string) {
     const targetId = targetParam === 'me' ? actor.userId : targetParam;
     const self = targetId === actor.userId;
     if (!self && !canManageWorkspace(actor.role)) throw forbidden('Workspace admin role required');
-    const m = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: targetId } } });
+    const m = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: targetId } },
+      include: { user: { select: { email: true } } },
+    });
     if (!m) throw notFound('Member');
     if (m.role === 'OWNER') throw forbidden(self ? 'The owner cannot leave the workspace' : 'The owner cannot be removed');
     await prisma.$transaction([
@@ -115,5 +118,6 @@ export const workspacesService = {
     ]);
     // Emit first: the removed user's open board refetches and shows that access is gone.
     removeFromBoards(targetId, await emitMemberChange(workspaceId, actor.userId, targetId, 'deleted'));
+    return { userId: targetId, email: m.user.email };
   },
 };

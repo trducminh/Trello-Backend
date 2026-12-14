@@ -7,7 +7,7 @@ import { updateCardSchema, moveCardSchema } from '../src/modules/cards/cards.sch
 import { createLabelSchema } from '../src/modules/labels/labels.schema.js';
 import { buildSearchWhere } from '../src/modules/boards/boards.service.js';
 import { buildStats } from '../src/modules/stats/stats.service.js';
-import { decodeFileName } from '../src/modules/attachments/attachments.service.js';
+import { decodeFileName } from '../src/lib/upload.js';
 import { safeFileName } from '../src/lib/minio.js';
 
 describe('permission helpers', () => {

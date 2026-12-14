@@ -65,6 +65,19 @@ const routes: RouteDoc[] = [
   R('patch', '/notifications/{id}/read', 'Notifications', 'Mark one as read'),
   R('post', '/notifications/read-all', 'Notifications', 'Mark all as read'),
 
+  R('get', '/boards/{id}/workload', 'Workload', 'Workload per member of a board'),
+  R('get', '/boards/{id}/workload/cards', 'Workload', 'Cards of a member, or unassigned cards (memberId=none)', { query: ['memberId'] }),
+  R('get', '/workspaces/{id}/workload', 'Workload', 'Workload per member of a workspace'),
+  R('get', '/workspaces/{id}/workload/cards', 'Workload', 'Cards of a member, or unassigned cards (memberId=none)', { query: ['memberId'] }),
+  R('put', '/workspaces/{id}/workload-thresholds', 'Workload', 'Set thresholds (OWNER/ADMIN)', { body: { low: 'number', high: 'number' } }),
+
+  R('get', '/support/tickets', 'Support', 'My support tickets', { query: ['status', 'page', 'pageSize'] }),
+  R('post', '/support/tickets', 'Support', 'Create support ticket', { status: 201, body: { title: 'string', type: 'TECHNICAL|ACCOUNT|FEATURE|OTHER', description: 'string', priority: 'string?' } }),
+  R('get', '/support/tickets/{id}', 'Support', 'Ticket with messages (owner or SUPER_ADMIN)'),
+  R('post', '/support/tickets/{id}/messages', 'Support', 'Reply; status is for SUPER_ADMIN only', { status: 201, body: { content: 'string', status: 'string?' } }),
+  R('post', '/support/tickets/{id}/attachments', 'Support', 'Attach a file, optionally to one of my messages', { multipart: true, status: 201, query: ['messageId'] }),
+  R('get', '/support/attachments/{id}/download', 'Support', 'Download ticket attachment'),
+
   R('get', '/boards/{id}/labels', 'Labels', 'List labels'),
   R('post', '/boards/{id}/labels', 'Labels', 'Create label', { status: 201, body: { name: 'string', color: '#RRGGBB' } }),
   R('patch', '/labels/{id}', 'Labels', 'Update label', { body: { name: 'string?', color: '#RRGGBB?' } }),
@@ -103,8 +116,16 @@ const routes: RouteDoc[] = [
   R('delete', '/attachments/{id}', 'Attachments', 'Delete attachment (uploader or board ADMIN)', { status: 204 }),
 
   R('get', '/admin/stats', 'Admin', 'System counts'),
-  R('get', '/admin/users', 'Admin', 'Users page', { query: ['q', 'page', 'pageSize'] }),
-  R('patch', '/admin/users/{id}', 'Admin', 'Enable/disable user', { body: { isActive: 'boolean' } }),
+  R('get', '/admin/analytics', 'Admin', 'Period counts, previous period and time series', { query: ['from', 'to', 'bucket', 'tz'] }),
+  R('get', '/admin/users', 'Admin', 'Users page', { query: ['q', 'status', 'role', 'from', 'to', 'page', 'pageSize'] }),
+  R('get', '/admin/users/{id}', 'Admin', 'User detail with workspaces and restriction history'),
+  R('patch', '/admin/users/{id}/status', 'Admin', 'Lock, disable or reactivate an account (reason required unless ACTIVE)', { body: { status: 'ACTIVE|LOCKED|DISABLED', reason: 'string?' } }),
+  R('patch', '/admin/users/{id}/role', 'Admin', 'Grant or revoke SUPER_ADMIN', { body: { systemRole: 'USER|SUPER_ADMIN' } }),
+  R('post', '/admin/users/{id}/reset-password', 'Admin', 'Email a password reset link', { status: 204 }),
+  R('get', '/admin/audit-logs', 'Admin', 'Audit log page, newest first', { query: ['q', 'action', 'entityType', 'entityId', 'result', 'from', 'to', 'page', 'pageSize'] }),
+  R('get', '/admin/support/stats', 'Admin', 'Ticket counts per status and average resolution time'),
+  R('get', '/admin/support/tickets', 'Admin', 'All support tickets', { query: ['q', 'status', 'priority', 'type', 'page', 'pageSize'] }),
+  R('patch', '/admin/support/tickets/{id}', 'Admin', 'Change ticket status or priority', { body: { status: 'IN_PROGRESS|WAITING|RESOLVED?', priority: 'string?' } }),
   R('get', '/admin/workspaces', 'Admin', 'Workspaces page', { query: ['q', 'page', 'pageSize'] }),
   R('delete', '/admin/workspaces/{id}', 'Admin', 'Delete workspace', { status: 204 }),
 ];

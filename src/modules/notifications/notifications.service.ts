@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, TicketStatus } from '@prisma/client';
 import { excerpt } from '../../lib/activity.js';
 import { toUser, userSelect } from '../../lib/dto.js';
 import { notFound } from '../../lib/http.js';
@@ -11,6 +11,7 @@ const include = {
   actor: { select: userSelect },
   board: { select: { id: true, name: true } },
   card: { select: { id: true, title: true } },
+  ticket: { select: { id: true, code: true, title: true } },
 } satisfies Prisma.NotificationInclude;
 
 const shape = (n: Prisma.NotificationGetPayload<{ include: typeof include }>) => ({
@@ -21,6 +22,7 @@ const shape = (n: Prisma.NotificationGetPayload<{ include: typeof include }>) =>
   actor: n.actor ? toUser(n.actor) : null,
   board: n.board,
   card: n.card,
+  ticket: n.ticket,
   data: n.data,
 });
 
@@ -112,6 +114,15 @@ export const notificationsService = {
         })),
       );
     });
+  },
+
+  async supportUpdate(actorId: string, ticket: { id: string; userId: string }, update: { excerpt?: string; status?: TicketStatus }) {
+    if (ticket.userId === actorId) return;
+    const data: Prisma.NotificationCreateManyInput[] = [];
+    const base = { userId: ticket.userId, actorId, ticketId: ticket.id };
+    if (update.excerpt !== undefined) data.push({ ...base, type: 'SUPPORT_REPLY', data: { excerpt: excerpt(update.excerpt) } });
+    if (update.status) data.push({ ...base, type: 'SUPPORT_STATUS', data: { status: update.status } });
+    await safely(() => notify(data));
   },
 
   /** Once per (card, member, dueDate): the dedupeKey makes repeated runs idempotent. */
