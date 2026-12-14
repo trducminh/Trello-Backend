@@ -4,7 +4,7 @@ import { logActivity } from '../../lib/activity.js';
 import { cardSummaryInclude, toCardSummary, toLabel, toList, toMemberUser, userSelect } from '../../lib/dto.js';
 import { AppError, notFound } from '../../lib/http.js';
 import { prisma } from '../../lib/prisma.js';
-import { effectiveBoardRole, isUuid } from '../../middlewares/access.js';
+import { canManageWorkspace, effectiveBoardRole, isUuid } from '../../middlewares/access.js';
 
 const boardShape = {
   id: true,
@@ -117,7 +117,11 @@ export const boardsService = {
       background: board.background,
       isArchived: board.isArchived,
       myRole,
-      members: wsMembers.map((m) => toMemberUser(m.user, effectiveBoardRole(m.role, boardRoles.get(m.userId)) ?? 'MEMBER')),
+      members: wsMembers.map((m) => ({
+        ...toMemberUser(m.user, effectiveBoardRole(m.role, boardRoles.get(m.userId)) ?? 'MEMBER'),
+        // Workspace OWNER/ADMIN are always board ADMIN, so their board role cannot be changed.
+        roleLocked: canManageWorkspace(m.role),
+      })),
       labels: board.labels.map(toLabel),
       lists: board.lists.map((l) => ({ ...toList(l), cards: l.cards.map(toCardSummary) })),
     };
