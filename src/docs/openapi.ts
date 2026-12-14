@@ -52,6 +52,7 @@ const routes: RouteDoc[] = [
   R('patch', '/boards/{id}/archive', 'Boards', 'Archive/unarchive board', { body: { isArchived: 'boolean' } }),
   R('delete', '/boards/{id}', 'Boards', 'Delete board', { status: 204 }),
   R('put', '/boards/{id}/members/{userId}', 'Boards', 'Set board role', { body: { role: 'ADMIN|MEMBER' } }),
+  R('get', '/boards/{id}/archived', 'Boards', 'Archived lists and cards'),
   R('get', '/boards/{id}/cards/search', 'Boards', 'Search cards', { query: ['q', 'memberId', 'labelId', 'listId', 'priority', 'due'] }),
   R('get', '/boards/{id}/stats', 'Boards', 'Board stats'),
 

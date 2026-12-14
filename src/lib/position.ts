@@ -8,6 +8,10 @@ export interface Positioned {
 
 export const positionAfter = (last: string | null | undefined) => generateKeyBetween(last ?? null, null);
 
+/** Key after every given position. Compares in JS because DB collation may order keys differently. */
+export const positionAfterAll = (items: { position: string }[]) =>
+  positionAfter(items.reduce<string | null>((max, i) => (max === null || i.position > max ? i.position : max), null));
+
 /**
  * Resolve the new position from neighbour ids inside `siblings` (sorted or not, excluding the moved item).
  * No neighbours -> append at the end.

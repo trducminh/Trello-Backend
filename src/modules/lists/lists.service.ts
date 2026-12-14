@@ -1,6 +1,6 @@
 import { logActivity } from '../../lib/activity.js';
 import { toList } from '../../lib/dto.js';
-import { positionAfter, positionBetweenIds } from '../../lib/position.js';
+import { positionAfter, positionAfterAll, positionBetweenIds } from '../../lib/position.js';
 import { prisma } from '../../lib/prisma.js';
 import { invalidateBoardStats } from '../stats/stats.service.js';
 
@@ -39,7 +39,13 @@ export const listsService = {
   },
 
   async archive({ userId, boardId }: Ctx, id: string, isArchived: boolean) {
-    const list = await prisma.list.update({ where: { id }, data: { isArchived } });
+    const current = await prisma.list.findUniqueOrThrow({ where: { id }, select: { isArchived: true } });
+    if (current.isArchived === isArchived) return toList(await prisma.list.findUniqueOrThrow({ where: { id } }));
+    // Restored lists go last: their old position may have been reused while they were archived.
+    const position = isArchived
+      ? undefined
+      : positionAfterAll(await prisma.list.findMany({ where: { boardId, id: { not: id } }, select: { position: true } }));
+    const list = await prisma.list.update({ where: { id }, data: { isArchived, position } });
     await invalidateBoardStats(boardId);
     await logActivity({ actorId: userId, boardId, action: 'list.archived', meta: { listId: id, name: list.name, isArchived } });
     return toList(list);

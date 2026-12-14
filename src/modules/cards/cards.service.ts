@@ -1,7 +1,7 @@
 import { logActivity } from '../../lib/activity.js';
 import { cardSummaryInclude, toCardSummary, toLabel, toUser, userSelect } from '../../lib/dto.js';
 import { AppError, notFound } from '../../lib/http.js';
-import { positionAfter, positionBetweenIds } from '../../lib/position.js';
+import { positionAfter, positionAfterAll, positionBetweenIds } from '../../lib/position.js';
 import { prisma } from '../../lib/prisma.js';
 import { isUuid } from '../../middlewares/access.js';
 import { notificationsService } from '../notifications/notifications.service.js';
@@ -127,7 +127,17 @@ export const cardsService = {
   },
 
   async archive(ctx: Ctx, id: string, isArchived: boolean) {
-    await prisma.card.update({ where: { id }, data: { isArchived } });
+    const card = await prisma.card.findUniqueOrThrow({
+      where: { id },
+      select: { listId: true, isArchived: true, list: { select: { isArchived: true } } },
+    });
+    if (card.isArchived === isArchived) return summary(id);
+    if (!isArchived && card.list.isArchived) throw new AppError('CONFLICT', 'Restore the list of this card first');
+    // Restored cards go last: their old position may have been reused while they were archived.
+    const position = isArchived
+      ? undefined
+      : positionAfterAll(await prisma.card.findMany({ where: { listId: card.listId, id: { not: id } }, select: { position: true } }));
+    await prisma.card.update({ where: { id }, data: { isArchived, position } });
     await logActivity({ actorId: ctx.userId, boardId: ctx.boardId, cardId: id, action: 'card.archived', meta: { isArchived } });
     await invalidateBoardStats(ctx.boardId);
     return summary(id);

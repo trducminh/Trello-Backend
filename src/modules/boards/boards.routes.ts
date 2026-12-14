@@ -62,6 +62,10 @@ boardsRouter.put('/boards/:id/members/:userId', loadBoardAccess('board', { admin
   ok(res, member);
 });
 
+boardsRouter.get('/boards/:id/archived', loadBoardAccess('board'), async (req, res) => {
+  ok(res, await boardsService.archivedItems(boardAccessOf(req).boardId));
+});
+
 boardsRouter.get('/boards/:id/cards/search', loadBoardAccess('board'), async (req, res) => {
   ok(res, await boardsService.search(boardAccessOf(req).boardId, searchQuery.parse(req.query)));
 });

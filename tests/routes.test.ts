@@ -184,6 +184,71 @@ describe('board permissions', () => {
   });
 });
 
+describe('archive and restore', () => {
+  const ID = '44444444-4444-4444-8444-444444444444';
+  const asRole = (role: string | null) => {
+    prismaMock.board.findUnique.mockResolvedValue({ id: BOARD_ID, workspaceId: WS_ID });
+    prismaMock.workspaceMember.findUnique.mockResolvedValue(role && { role });
+    prismaMock.boardMember.findUnique.mockResolvedValue(null);
+  };
+  const patch = (path: string, isArchived: boolean) =>
+    request(app).patch(path).set('Authorization', bearer()).send({ isArchived });
+  const mockCard = (isArchived: boolean, listArchived: boolean) => {
+    prismaMock.card.findUnique.mockResolvedValue({ id: ID, list: { boardId: BOARD_ID } });
+    prismaMock.card.findUniqueOrThrow.mockResolvedValue({
+      id: ID, listId: ID, title: 'C', position: 'a0', dueDate: null, priority: 'LOW', description: null,
+      isArchived, list: { isArchived: listArchived },
+      labels: [], members: [], checklists: [], _count: { comments: 0, attachments: 0 },
+    });
+  };
+
+  it('403 listing archived items for non member', async () => {
+    asRole(null);
+    expectError(await request(app).get(`/api/boards/${BOARD_ID}/archived`).set('Authorization', bearer()), 403, 'FORBIDDEN');
+  });
+
+  it('member lists archived lists and cards', async () => {
+    asRole('MEMBER');
+    prismaMock.list.findMany.mockResolvedValue([{ id: ID, name: 'L', _count: { cards: 2 } }]);
+    prismaMock.card.findMany.mockResolvedValue([]);
+    const res = await request(app).get(`/api/boards/${BOARD_ID}/archived`).set('Authorization', bearer());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ lists: [{ id: ID, name: 'L', cardCount: 2 }], cards: [] });
+  });
+
+  it('restoring a card appends it after every sibling', async () => {
+    asRole('MEMBER');
+    mockCard(true, false);
+    prismaMock.card.findMany.mockResolvedValue([{ position: 'a2' }, { position: 'a0' }]);
+    expect((await patch(`/api/cards/${ID}/archive`, false)).status).toBe(200);
+    expect(prismaMock.card.update).toHaveBeenCalledWith({ where: { id: ID }, data: { isArchived: false, position: 'a3' } });
+  });
+
+  it('409 restoring a card whose list is archived', async () => {
+    asRole('MEMBER');
+    mockCard(true, true);
+    expectError(await patch(`/api/cards/${ID}/archive`, false), 409, 'CONFLICT');
+    expect(prismaMock.card.update).not.toHaveBeenCalled();
+  });
+
+  it('restoring an active card does not move it', async () => {
+    asRole('MEMBER');
+    mockCard(false, false);
+    expect((await patch(`/api/cards/${ID}/archive`, false)).status).toBe(200);
+    expect(prismaMock.card.update).not.toHaveBeenCalled();
+  });
+
+  it('restoring a list appends it last', async () => {
+    asRole('MEMBER');
+    prismaMock.list.findUnique.mockResolvedValue({ boardId: BOARD_ID });
+    prismaMock.list.findUniqueOrThrow.mockResolvedValue({ isArchived: true });
+    prismaMock.list.findMany.mockResolvedValue([{ position: 'a0' }, { position: 'a1' }]);
+    prismaMock.list.update.mockResolvedValue({ id: ID, boardId: BOARD_ID, name: 'L', position: 'a2', isDone: false });
+    expect((await patch(`/api/lists/${ID}/archive`, false)).status).toBe(200);
+    expect(prismaMock.list.update).toHaveBeenCalledWith({ where: { id: ID }, data: { isArchived: false, position: 'a2' } });
+  });
+});
+
 describe('validation + envelopes', () => {
   it('400 on invalid workspace body', async () => {
     expectError(await request(app).post('/api/workspaces').set('Authorization', bearer()).send({}), 400, 'VALIDATION_ERROR');

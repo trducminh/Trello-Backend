@@ -152,6 +152,22 @@ export const boardsService = {
     return toMemberUser(wm.user, effectiveBoardRole(wm.role, bm.role) ?? 'MEMBER');
   },
 
+  async archivedItems(boardId: string) {
+    const [lists, cards] = await Promise.all([
+      prisma.list.findMany({
+        where: { boardId, isArchived: true },
+        orderBy: { updatedAt: 'desc' },
+        select: { id: true, name: true, _count: { select: { cards: { where: { isArchived: false } } } } },
+      }),
+      prisma.card.findMany({
+        where: { isArchived: true, list: { boardId } },
+        orderBy: { updatedAt: 'desc' },
+        select: { id: true, title: true, list: { select: { id: true, name: true, isArchived: true } } },
+      }),
+    ]);
+    return { lists: lists.map((l) => ({ id: l.id, name: l.name, cardCount: l._count.cards })), cards };
+  },
+
   async search(boardId: string, filters: SearchFilters) {
     const cards = await prisma.card.findMany({
       where: buildSearchWhere(boardId, filters),
