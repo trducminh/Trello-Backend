@@ -20,6 +20,10 @@ usersRouter.post('/me/avatar', requireAuth, uploadSingle, async (req, res) => {
   ok(res, await usersService.uploadAvatar(currentUserId(req), req.file));
 });
 
+usersRouter.get('/me/recent-cards', requireAuth, async (req, res) => {
+  ok(res, await usersService.recentCards(currentUserId(req)));
+});
+
 usersRouter.get('/:id/avatar', async (req, res) => {
   if (!isUuid(param(req))) throw notFound('Avatar');
   const { stream, contentType, size } = await usersService.avatarStream(param(req));
